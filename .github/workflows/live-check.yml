@@ -1,0 +1,47 @@
+name: TikTok LIVE check
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"     # every 5 minutes (GitHub may run it a few minutes late)
+  workflow_dispatch:           # lets you press "Run workflow" to test
+
+permissions:
+  contents: write              # only used by the keep-alive step below
+
+concurrency:
+  group: live-check
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Check TikTok LIVE and update Google Sheet
+        run: python check_live.py
+        env:
+          TIKTOK_USER: ${{ vars.TIKTOK_USER }}
+          SHEET_WEBHOOK_URL: ${{ secrets.SHEET_WEBHOOK_URL }}
+          SHEET_TOKEN: ${{ secrets.SHEET_TOKEN }}
+
+      # GitHub pauses scheduled workflows after 60 days with no repo activity.
+      # This makes a tiny empty commit every ~45 days so the robot never stops.
+      - name: Keep schedule alive
+        run: |
+          last=$(git log -1 --format=%ct)
+          now=$(date +%s)
+          if [ $((now - last)) -gt $((45 * 86400)) ]; then
+            git config user.name  "live-check-bot"
+            git config user.email "live-check-bot@users.noreply.github.com"
+            git commit --allow-empty -m "keep-alive"
+            git push
+          fi
